@@ -560,6 +560,22 @@ void close_playlists(void)
     playlist_aac = NULL;
 }
 
+static gboolean finish_rip_in_main_thread(gpointer data)
+{
+    gtk_widget_hide(win_ripping);
+    gdk_flush();
+
+    // no more tracks to encode, safe to eject
+    if (global_prefs->eject_on_done)
+    {
+        eject_disc(global_prefs->cdrom);
+    }
+
+    show_completed_dialog(numCdparanoiaOk + numLameOk + numOggOk + numOpusOk + numFlacOk + numWavpackOk + numMonkeyOk + numMusepackOk + numAacOk,
+                          numCdparanoiaFailed + numLameFailed + numOggFailed + numOpusFailed + numFlacFailed + numWavpackFailed + numMonkeyFailed + numMusepackFailed + numAacFailed);
+    return G_SOURCE_REMOVE;
+}
+
 // the thread that handles encoding WAV files to all other formats
 gpointer encode(gpointer data)
 {
@@ -1251,19 +1267,9 @@ gpointer encode(gpointer data)
     allDone = true; // so the tracker thread will exit
     working = false;
     
-    gdk_threads_enter();
-        gtk_widget_hide(win_ripping);
-        gdk_flush();
-        
-    // no more tracks to encode, safe to eject
-    if (global_prefs->eject_on_done)
-    {
-        eject_disc(global_prefs->cdrom);
-    }
-
-        show_completed_dialog(numCdparanoiaOk + numLameOk + numOggOk + numOpusOk + numFlacOk + numWavpackOk + numMonkeyOk + numMusepackOk + numAacOk,
-                              numCdparanoiaFailed + numLameFailed + numOggFailed + numOpusFailed + numFlacFailed + numWavpackFailed + numMonkeyFailed + numMusepackFailed + numAacFailed);
-    gdk_threads_leave();
+    // Running gtk_dialog_run() (a nested main loop) from this worker thread
+    // deadlocks against the main thread, so finish up on the main thread.
+    gdk_threads_add_idle(finish_rip_in_main_thread, NULL);
     
     return NULL;
 }
